@@ -1,13 +1,12 @@
-import re
 from typing import List, Dict, Any
 
 def chunk_text(
     text: str,
-    chunk_size: int = 200,
-    overlap: int = 50
+    chunk_size: int = 100,
+    overlap: int = 20
 ) -> List[Dict[str, Any]]:
     """
-    Splits text into chunks by word count with a sliding window overlap.
+    Splits text into chunks by word count using a sliding window with overlap.
     
     Args:
         text (str): Source text content.
@@ -15,7 +14,7 @@ def chunk_text(
         overlap (int): Number of overlapping words between consecutive chunks.
         
     Returns:
-        List[Dict[str, Any]]: Chunks containing text, index, and word counts.
+        List[Dict[str, Any]]: List of chunk objects with content and word metrics.
     """
     if not text or not text.strip():
         return []
@@ -25,7 +24,6 @@ def chunk_text(
     if overlap < 0 or overlap >= chunk_size:
         raise ValueError("overlap must be >= 0 and less than chunk_size.")
 
-    # Split text by whitespace into words
     words = text.strip().split()
     if len(words) <= chunk_size:
         return [{"chunk_index": 0, "content": text.strip(), "word_count": len(words)}]
@@ -49,19 +47,19 @@ def chunk_text(
         chunk_idx += 1
         start += step
 
-        # Break if end of text reached
         if end == len(words):
             break
 
     return chunks
 
+
 def process_document(
     doc: Dict[str, Any],
-    chunk_size: int = 200,
-    overlap: int = 50
+    chunk_size: int = 100,
+    overlap: int = 20
 ) -> List[Dict[str, Any]]:
     """
-    Processes a single document and expands it into chunked documents.
+    Splits a document object into chunk objects with attached parent metadata.
     """
     doc_id = doc.get("id", "doc_unknown")
     title = doc.get("title", "Untitled")
