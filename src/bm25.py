@@ -35,25 +35,50 @@ class BM25Retriever:
         k1: float = 1.5,
         b: float = 0.75,
     ):
-        self.documents = documents
+        self.documents = list(documents)
+        self.k1 = k1
+        self.b = b
         self._bm25 = None
 
         # Pre-tokenize documents once.
         # This avoids tokenizing every document for every query.
         self._tokenized_documents = [
             self._tokenize(document.text)
-            for document in documents
+            for document in self.documents
         ]
 
         # rank_bm25 cannot initialize an empty corpus.
-        if not documents:
+        if not self.documents:
             return
 
         self._bm25 = BM25Okapi(
             self._tokenized_documents,
-            k1=k1,
-            b=b,
+            k1=self.k1,
+            b=self.b,
         )
+
+    def add_documents(self, new_documents: list[BM25Document]) -> None:
+        """
+        Append new documents and refresh the BM25 index.
+        """
+        if not new_documents:
+            return
+
+        existing_ids = {doc.chunk_id for doc in self.documents}
+        added = False
+        for doc in new_documents:
+            if doc.chunk_id not in existing_ids:
+                self.documents.append(doc)
+                self._tokenized_documents.append(self._tokenize(doc.text))
+                existing_ids.add(doc.chunk_id)
+                added = True
+
+        if added and self.documents:
+            self._bm25 = BM25Okapi(
+                self._tokenized_documents,
+                k1=self.k1,
+                b=self.b,
+            )
 
     @staticmethod
     def _tokenize(text: str) -> list[str]:
@@ -79,6 +104,7 @@ class BM25Retriever:
         self,
         query: str,
         top_k: int = 10,
+        filter_metadata: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Search the BM25 index.
@@ -123,6 +149,11 @@ class BM25Retriever:
         for index, document_tokens in enumerate(
             self._tokenized_documents
         ):
+            if filter_metadata:
+                doc_meta = self.documents[index].metadata
+                if not all(doc_meta.get(k) == v for k, v in filter_metadata.items()):
+                    continue
+
             document_token_set = set(document_tokens)
 
             if query_token_set.intersection(document_token_set):

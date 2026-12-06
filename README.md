@@ -1,223 +1,213 @@
-Here is the comprehensive **`README.md`** file for your project, formatted with all technical details, architecture diagrams, mathematical equations, setup commands, and future roadmap items.
+# Mini Semantic Search — Production Hybrid RAG & Knowledge Intelligence Engine
 
-Create or replace **`README.md`** in your root directory (`mini-semantic-search/README.md`) with the following content:
-
-````markdown
-# Mini Semantic Vector Search Engine
-
-A lightweight, zero-dependency vector search engine built in Python that ranks documents based on vector similarity rather than traditional keyword matching.
-
----
-
-## Overview
-
-Traditional search engines rely on exact keyword matching (e.g., searching for "automobile" won't match a document that only uses the word "car"). This project demonstrates the fundamentals of **semantic vector search**, where documents and queries are represented as numerical vectors in a high-dimensional space. By measuring geometric distance and orientation, the engine finds documents with similar contextual meaning regardless of exact word overlap.
-
-For Day 1, this implementation uses synthetic 4D vectors to demonstrate vector space operations, normalization, cosine similarity calculations, and ranking algorithms.
+A local-first, production-grade **Hybrid Retrieval-Augmented Generation (RAG)** and **Knowledge Intelligence Engine** built from first principles in Python. It combines dense vector search (**ChromaDB** + `all-MiniLM-L6-v2`), sparse lexical search (**BM25**), **Reciprocal Rank Fusion (RRF)** & **Weighted Score Fusion**, a **Semantic Query Cache**, grounded **Google Gemini** synthesis (`gemini-2.5-flash`), an async **FastAPI** service, an automated **Retrieval Evaluation Harness**, and an interactive **Streamlit** UI.
 
 ---
 
 ## Architecture
 
-The search engine processes queries through a multi-stage pipeline:
-
-```text
-                             User Query Vector
-                                     │
-                                     ▼
-                          ┌─────────────────────┐
-                          │  Query Vector Input │
-                          │ [0.20,0.50,0.30,0.80]│
-                          └──────────┬──────────┘
-                                     │
-                                     ▼
-                          ┌─────────────────────┐
-                          │ Similarity Engine   │
-                          │ (src/similarity.py) │
-                          └──────────┬──────────┘
-                                     │
-        ┌────────────────────────────┼────────────────────────────┐
-        ▼                            ▼                            ▼
-┌──────────────┐             ┌──────────────┐             ┌──────────────┐
-│  Document 1  │             │  Document 2  │             │  Document N  │
-│  Vector      │             │  Vector      │             │  Vector      │
-└──────┬───────┘             └──────┬───────┘             └──────┬───────┘
-       │                            │                            │
-       └────────────────────────────┼────────────────────────────┘
-                                     ▼
-                          ┌─────────────────────┐
-                          │ Rank Scores (Desc)  │
-                          │   (src/search.py)   │
-                          └──────────┬──────────┘
-                                     │
-                                     ▼
-                          ┌─────────────────────┐
-                          │ Top-k Results (k=3) │
-                          └─────────────────────┘
 ```
-````
-
----
-
-## Mathematical Concepts
-
-The core search metric used is **Cosine Similarity**, which measures the cosine of the angle between two $n$-dimensional vectors in a vector space.
-
-$$\text{Cosine Similarity}(\mathbf{A}, \mathbf{B}) = \cos(\theta) = \frac{\mathbf{A} \cdot \mathbf{B}}{\Vert{}\mathbf{A}\Vert{} \Vert{}\mathbf{B}\Vert{}} = \frac{\sum_{i=1}^{n} A_i B_i}{\sqrt{\sum_{i=1}^{n} A_i^2} \sqrt{\sum_{i=1}^{n} B_i^2}}$$
-
-### Components
-
-1. **Dot Product ($\mathbf{A} \cdot \mathbf{B}$)**: Sum of element-wise products across dimensions.
-2. **Magnitude / Euclidean Norm ($\Vert{}\mathbf{A}\Vert{}$)**: Square root of the sum of squared components, representing length.
-3. **Score Range**:
-
-- **`+1.0`**: Vectors point in identical directions (maximum semantic similarity).
-- **`0.0`**: Vectors are orthogonal (completely unrelated).
-- **`-1.0`**: Vectors point in opposite directions.
-
----
-
-## Folder Structure
-
-```text
-vector-search-day1/
-│
-├── README.md                   # Project documentation & roadmap
-├── requirements.txt            # Dependency configuration (pytest)
-│
-├── data/
-│   └── documents.json          # 10 sample documents with 4D synthetic vectors
-│
-├── src/
-│   ├── __init__.py             # Package marker
-│   ├── vectors.py              # Document loader & JSON schema validator
-│   ├── similarity.py           # Dot product, magnitude, & cosine math
-│   ├── search.py              # Ranking, sorting, & top-k filter logic
-│   └── main.py                # Application CLI entry point
-│
-└── tests/
-    └── test_similarity.py     # Unit test suite covering math & edge cases
-
+                         ┌───────────────────────────┐
+                         │   Streamlit UI (app.py)   │
+                         │   FastAPI REST (src/api)  │
+                         └─────────────┬─────────────┘
+                                       │
+                                       ▼
+                         ┌───────────────────────────┐
+                         │  KnowledgeService         │
+                         │  (src/service.py)         │
+                         └──────┬────────────┬───────┘
+                                │            │
+               ┌────────────────┘            └────────────────┐
+               ▼                                              ▼
+┌─────────────────────────────┐                ┌─────────────────────────────┐
+│  Ingestion & Chunking       │                │  SemanticCache (src/cache)  │
+│  src/ingestion.py           │                │  Cosine >= 0.95 (LRU + TTL) │
+│  src/embeddings.py (384-d)  │                └──────────────┬──────────────┘
+└──────────────┬──────────────┘                               │ miss
+               │                                              ▼
+               ├──────────────────┐            ┌─────────────────────────────┐
+               ▼                  ▼            │  HybridRetriever            │
+┌────────────────────┐  ┌───────────────────┐  │  src/hybrid_search.py       │
+│  VectorStore       │  │  BM25Retriever    │◄─┤  RRF / Weighted Fusion      │
+│  (ChromaDB HNSW)   │  │  (src/bm25.py)    │  │  + Metadata Filtering       │
+└────────────────────┘  └───────────────────┘  └──────────────┬──────────────┘
+                                                              │
+                                                              ▼
+                                               ┌─────────────────────────────┐
+                                               │  RAGEngine (src/rag_engine) │
+                                               │  Gemini 2.5 Flash Grounding │
+                                               │  + Retrieval-Only Fallback  │
+                                               └─────────────────────────────┘
 ```
 
 ---
 
-## Installation
+## Key Features
 
-### Prerequisites
+- **Hybrid Retrieval (`src/bm25.py`, `src/rrf.py`, `src/hybrid_search.py`):**
+  - Dense semantic retrieval via `sentence-transformers/all-MiniLM-L6-v2` (384-dim) and persistent ChromaDB (`hnsw:space = cosine`).
+  - Sparse lexical retrieval via `BM25Okapi` preserving technical identifiers (`API-500`, `HTTP_404`, `auth_service`).
+  - **Reciprocal Rank Fusion (RRF)** and **Min-Max Weighted Score Fusion** (`alpha` slider), plus `filter_metadata` support.
+- **Semantic Query Caching (`src/cache.py`):**
+  - Thread-safe LRU/TTL cache matching near-duplicate queries at cosine similarity $\ge 0.95$, keyed by retrieval parameters.
+- **Grounded RAG Engine (`src/rag_engine.py`):**
+  - Uses `google-genai` (`gemini-2.5-flash`) with strict context-only system instructions and inline `[chunk_id]` citations.
+  - **Zero-config fallback:** Automatically runs in `retrieval_only` mode if `GEMINI_API_KEY` is unset, and returns a `low_confidence_fallback` when retrieval confidence is below threshold.
+- **Async FastAPI Service (`src/api.py`):**
+  - `GET /health` — Index counts, model info, LLM readiness, and cache stats.
+  - `POST /ingest` — Chunk, embed, and index new text dynamically into ChromaDB + BM25.
+  - `POST /search` — Run `hybrid`, `dense`, or `sparse` search with `rrf` or `weighted` fusion and metadata filters.
+  - `POST /ask` — Full Hybrid RAG pipeline with citations, cache hit status, and per-stage latency breakdown.
+- **Interactive Streamlit Dashboard (`app.py`):**
+  - Document ingestion form, Grounded Q&A with expandable citation cards, and side-by-side Dense vs. BM25 vs. Hybrid score inspection.
+- **Automated Evaluation Harness (`src/eval.py`):**
+  - Measures **Hit Rate @ K** (`@1`, `@3`, `@5`), **Mean Reciprocal Rank (MRR)**, and **Hybrid vs. Dense-only uplift**.
 
-- Python 3.10 or higher
-- PowerShell or Terminal access
+For a deep dive into the internal data flow, fusion math, and extension points, see [ARCHITECTURE.md](ARCHITECTURE.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-### Steps
+---
 
-1. **Clone or navigate to project directory**:
+## Quickstart
 
-```bash
-cd mini-semantic-search
-
-```
-
-2. **Set up virtual environment**:
-
+### 1. Setup Environment
 ```bash
 python -m venv venv
-# On Windows PowerShell:
-venv\Scripts\activate
-# On macOS/Linux:
-source venv/bin/activate
+# Windows PowerShell:
+.\venv\Scripts\Activate.ps1
+# Linux/macOS:
+# source venv/bin/activate
 
-```
-
-3. **Install dependencies**:
-
-```bash
 pip install -r requirements.txt
+```
 
+### 2. Configure Environment Variables (Optional)
+Copy `.env.example` to `.env` and add your Gemini API key if you want LLM-synthesized answers (otherwise the engine runs in retrieval-only mode out of the box):
+```bash
+cp .env.example .env
+```
+
+### 3. Index Sample Data
+```bash
+python index_real_data.py
+```
+
+### 4. Run the FastAPI Backend
+```bash
+uvicorn src.api:app --reload --port 8000
+```
+Interactive API docs are available at `http://localhost:8000/docs`.
+
+### 5. Run the Streamlit UI
+```bash
+streamlit run app.py
 ```
 
 ---
 
-## Usage
+## API Examples
 
-Run the main engine from the project root:
-
+### Ingest a Document
 ```bash
-python src/main.py
-
+curl -X POST http://localhost:8000/ingest \
+  -H "Content-Type: application/json" \
+  -d '{
+    "doc_id": "doc_11",
+    "title": "Transformer Architecture",
+    "content": "Self-attention allows transformers to weigh token relationships in parallel.",
+    "chunk_size": 100,
+    "overlap": 20
+  }'
 ```
 
-### Expected Console Output
+### Hybrid Search
+```bash
+curl -X POST http://localhost:8000/search \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "ACID properties SQL",
+    "top_k": 3,
+    "mode": "hybrid",
+    "fusion_method": "rrf"
+  }'
+```
 
+### Grounded Q&A
+```bash
+curl -X POST http://localhost:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "How does backpropagation optimize neural networks?",
+    "top_k": 3,
+    "use_cache": true,
+    "use_llm": true
+  }'
+```
+
+---
+
+## Testing & Evaluation
+
+Run all unit and integration tests:
+```bash
+python -m pytest -v
+```
+
+Run only fast unit tests (no disk/ChromaDB I/O):
+```bash
+python -m pytest -m unit -v
+```
+
+Run the retrieval evaluation benchmark:
+```bash
+python -m src.eval
+```
+
+Observed benchmark output on `data/chunked_documents.json` (10 chunks, 12 curated queries):
 ```text
-=================================
-Mini Vector Search Engine
-=================================
-
-Query vector:
-[0.20, 0.50, 0.30, 0.80]
-
-Top 3 Results:
-
-1. Introduction to Neural Networks
-   Similarity: 1.000
-
-2. Deep Learning Fundamentals
-   Similarity: 0.999
-
-3. Machine Learning Algorithms
-   Similarity: 0.996
-
+Retriever          Hit@1      Hit@3      Hit@5      MRR
+Dense Only         1.0000     1.0000     1.0000     1.0000
+BM25 Only          1.0000     1.0000     1.0000     1.0000
+Hybrid (RRF)       1.0000     1.0000     1.0000     1.0000
 ```
 
 ---
 
-## Testing
-
-Run the Pytest suite to execute unit tests covering edge cases and error handling:
-
-```bash
-python -m pytest
+## Project Structure
 
 ```
-
-### Test Coverage
-
-| Test Case                        | Description                                  | Expected Outcome       |
-| -------------------------------- | -------------------------------------------- | ---------------------- |
-| `test_identical_vectors`         | Identical vectors in same direction          | Score $= 1.0$          |
-| `test_orthogonal_vectors`        | Perpendicular vectors                        | Score $= 0.0$          |
-| `test_opposite_vectors`          | Vectors pointing in exact opposite direction | Score $= -1.0$         |
-| `test_zero_vector`               | Vector magnitude is $0$ (`[0, 0, 0, 0]`)     | Raises `ValueError`    |
-| `test_dimension_mismatch`        | Comparing 2D vector against 3D vector        | Raises `ValueError`    |
-| `test_empty_vectors`             | Vector input is `[]`                         | Raises `ValueError`    |
-| `test_top_k_larger_than_dataset` | Requesting $k=5$ on dataset of 2 items       | Returns 2 items safely |
-
----
-
-## Limitations
-
-- **Synthetic Embeddings**: Uses manually constructed 4D vectors rather than dense representations generated by ML models.
-- **In-Memory Dataset**: Loads documents into memory from a flat JSON file.
-- **Linear Search Complexity**: Uses brute-force linear scanning $O(N)$ across all documents, which does not scale to millions of entries.
-
----
-
-## Future Improvements
-
-- **Real Embedding Models**: Replace synthetic vectors with transformer embeddings using `sentence-transformers` or Google's Gemini Embedding API (`text-embedding-004`).
-- **Vector Database Integration**: Implement Approximate Nearest Neighbor (ANN) index scaling using Qdrant, ChromaDB, or FAISS.
-- **Metadata Filtering**: Support filtering documents by category, date, or tag prior to computing similarity.
-- **REST API Endpoint**: Wrap search functionality in a FastAPI backend service.
-
----
-
-## Technologies
-
-- **Language**: Python 3.12
-- **Testing**: Pytest 8.x
-- **Storage**: JSON
-
-```
-
+mini-semantic-search/
+├── app.py                     # Streamlit interactive UI
+├── index_real_data.py         # Script to index data/chunked_documents.json into ChromaDB
+├── pyproject.toml             # Pytest configuration and markers (unit / integration)
+├── requirements.txt           # Project dependencies
+├── .env.example               # Environment variable template
+├── data/
+│   ├── documents.json
+│   └── chunked_documents.json
+├── src/
+│   ├── api.py                 # FastAPI REST service (/health, /ingest, /search, /ask)
+│   ├── bm25.py                # BM25Okapi sparse retriever with metadata filtering
+│   ├── cache.py               # Cosine-similarity semantic cache (LRU + TTL)
+│   ├── embeddings.py          # SentenceTransformer (all-MiniLM-L6-v2) wrapper
+│   ├── eval.py                # Hit Rate @ K, MRR, and Hybrid vs. Dense benchmark
+│   ├── hybrid_search.py       # HybridRetriever combining dense + sparse search
+│   ├── ingestion.py           # Sliding-window word chunker with overlap
+│   ├── rag_engine.py          # Grounded Gemini RAG engine + retrieval-only fallback
+│   ├── rrf.py                 # Reciprocal Rank Fusion & weighted score fusion
+│   ├── search.py              # Pure Python top-k vector search (Day 1)
+│   ├── service.py             # Unified KnowledgeService facade
+│   ├── similarity.py          # Pure Python dot product, magnitude, cosine similarity
+│   ├── vectors.py             # JSON document loader & validator
+│   └── vectorstore.py         # Persistent ChromaDB wrapper
+└── tests/
+    ├── test_api.py            # FastAPI TestClient integration tests
+    ├── test_bm25_unit.py      # BM25 unit tests
+    ├── test_cache.py          # SemanticCache unit tests
+    ├── test_hybrid_search.py  # HybridRetriever unit tests
+    ├── test_ingestion.py      # Chunking unit tests
+    ├── test_rag_engine.py     # RAGEngine, weighted fusion, and eval metric unit tests
+    ├── test_rrf.py            # RRF unit tests
+    ├── test_similarity.py     # Similarity unit tests
+    └── test_vectorstore.py    # ChromaDB integration tests (Windows-safe teardown)
 ```

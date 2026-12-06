@@ -1,7 +1,7 @@
 from typing import Any
 
 from src.bm25 import BM25Retriever
-from src.rrf import rrf_merge
+from src.rrf import rrf_merge, weighted_score_fusion
 
 
 class HybridRetriever:
@@ -34,6 +34,9 @@ class HybridRetriever:
         top_k: int = 5,
         query_vector: list[float] | None = None,
         retrieval_k: int | None = None,
+        filter_metadata: dict[str, Any] | None = None,
+        fusion_method: str = "rrf",
+        alpha: float = 0.5,
     ) -> list[dict[str, Any]]:
         """
         Perform dense + sparse retrieval and merge the results
@@ -63,6 +66,9 @@ class HybridRetriever:
                 "top_k must be greater than zero."
             )
 
+        if fusion_method not in ("rrf", "weighted"):
+            raise ValueError("fusion_method must be 'rrf' or 'weighted'.")
+
         if retrieval_k is None:
             retrieval_k = max(top_k * 3, 10)
 
@@ -74,6 +80,7 @@ class HybridRetriever:
             query=query,
             query_vector=query_vector,
             top_k=retrieval_k,
+            filter_metadata=filter_metadata,
         )
 
         # -----------------------------------------------------
@@ -83,11 +90,20 @@ class HybridRetriever:
         sparse_results = self.sparse_retriever.search(
             query=query,
             top_k=retrieval_k,
+            filter_metadata=filter_metadata,
         )
 
         # -----------------------------------------------------
-        # 3. RRF
+        # 3. Fusion
         # -----------------------------------------------------
+
+        if fusion_method == "weighted":
+            return weighted_score_fusion(
+                dense_results=dense_results,
+                sparse_results=sparse_results,
+                top_k=top_k,
+                alpha=alpha,
+            )
 
         return rrf_merge(
             ranked_lists=[
@@ -103,6 +119,7 @@ class HybridRetriever:
         query: str,
         query_vector: list[float] | None,
         top_k: int,
+        filter_metadata: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """
         Execute dense retrieval.
@@ -122,11 +139,14 @@ class HybridRetriever:
         # -----------------------------------------------------
 
         if query_vector is not None:
+            kwargs: dict[str, Any] = {
+                "query_vector": query_vector,
+                "top_k": top_k,
+            }
+            if filter_metadata is not None:
+                kwargs["filter_metadata"] = filter_metadata
 
-            results = self.dense_retriever.search(
-                query_vector=query_vector,
-                top_k=top_k,
-            )
+            results = self.dense_retriever.search(**kwargs)
 
             return self._normalize_dense_results(
                 results

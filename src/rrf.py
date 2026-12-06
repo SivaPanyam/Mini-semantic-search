@@ -95,9 +95,19 @@ def rrf_merge(
             )
 
             # Keep the first complete representation of
-            # the document.
+            # the document while preserving component scores.
             if chunk_id not in documents:
                 documents[chunk_id] = dict(result)
+            else:
+                if "similarity_score" in result and "similarity_score" not in documents[chunk_id]:
+                    documents[chunk_id]["similarity_score"] = result["similarity_score"]
+                if "score" in result and "score" not in documents[chunk_id]:
+                    documents[chunk_id]["score"] = result["score"]
+
+            if "similarity_score" in result:
+                documents[chunk_id]["dense_score"] = float(result["similarity_score"])
+            if "score" in result:
+                documents[chunk_id]["bm25_score"] = float(result["score"])
 
     # ---------------------------------------------------------
     # Rank by RRF score
@@ -130,5 +140,89 @@ def rrf_merge(
         result["rank"] = final_rank
 
         merged_results.append(result)
+
+    return merged_results
+
+
+def weighted_score_fusion(
+    dense_results: list[dict[str, Any]],
+    sparse_results: list[dict[str, Any]],
+    top_k: int = 10,
+    alpha: float = 0.5,
+) -> list[dict[str, Any]]:
+    """
+    Merge dense and sparse retrieval results using min-max normalized
+    weighted score fusion:
+
+        fused_score = alpha * norm_dense + (1 - alpha) * norm_sparse
+
+    Parameters
+    ----------
+    dense_results:
+        Ranked results from the dense retriever (using 'similarity_score').
+    sparse_results:
+        Ranked results from BM25 (using 'score').
+    top_k:
+        Maximum number of final results.
+    alpha:
+        Weight for dense similarity in [0.0, 1.0].
+        alpha=1.0 -> pure dense; alpha=0.0 -> pure sparse.
+    """
+    if top_k <= 0:
+        return []
+
+    if not 0.0 <= alpha <= 1.0:
+        raise ValueError("alpha must be between 0.0 and 1.0.")
+
+    def _normalize_scores(items: list[dict[str, Any]], key: str) -> dict[str, float]:
+        if not items:
+            return {}
+        raw = {}
+        for item in items:
+            cid = item.get("chunk_id")
+            if not cid:
+                raise ValueError("Every retrieval result must contain 'chunk_id'.")
+            raw[cid] = float(item.get(key, 0.0))
+        min_s = min(raw.values())
+        max_s = max(raw.values())
+        if max_s == min_s:
+            return {cid: (1.0 if val > 0 else 0.0) for cid, val in raw.items()}
+        return {cid: (val - min_s) / (max_s - min_s) for cid, val in raw.items()}
+
+    norm_dense = _normalize_scores(dense_results, "similarity_score")
+    norm_sparse = _normalize_scores(sparse_results, "score")
+
+    documents: dict[str, dict[str, Any]] = {}
+    for item in dense_results:
+        cid = item["chunk_id"]
+        documents[cid] = dict(item)
+        documents[cid]["dense_score"] = float(item.get("similarity_score", 0.0))
+        documents[cid].setdefault("bm25_score", 0.0)
+
+    for item in sparse_results:
+        cid = item["chunk_id"]
+        if cid not in documents:
+            documents[cid] = dict(item)
+            documents[cid].setdefault("dense_score", 0.0)
+        documents[cid]["bm25_score"] = float(item.get("score", 0.0))
+
+    fused_scores: dict[str, float] = {}
+    for cid in documents:
+        d_s = norm_dense.get(cid, 0.0)
+        s_s = norm_sparse.get(cid, 0.0)
+        fused_scores[cid] = alpha * d_s + (1.0 - alpha) * s_s
+
+    ranked_ids = sorted(
+        fused_scores.keys(),
+        key=lambda cid: (-fused_scores[cid], cid),
+    )
+
+    merged_results = []
+    for final_rank, cid in enumerate(ranked_ids[:top_k], start=1):
+        res = dict(documents[cid])
+        res["fused_score"] = fused_scores[cid]
+        res["rrf_score"] = fused_scores[cid]
+        res["rank"] = final_rank
+        merged_results.append(res)
 
     return merged_results

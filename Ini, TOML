@@ -1,8 +1,0 @@
-[pytest]
-minversion = 8.0
-testpaths = tests
-python_files = test_*.py
-addopts = --strict-markers
-markers =
-    unit: Fast unit tests with no disk or database dependencies.
-    integration: Integration tests requiring ChromaDB, vector stores, or disk I/O.
